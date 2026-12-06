@@ -69,6 +69,30 @@ def _ai_ready_image(data, mime):
     return buf.getvalue(), "image/png"
 
 
+def extract_text_with_ai(filename, content_type, data):
+    """Run one supported invoice file through the configured AI provider only."""
+    if not ai_enabled():
+        raise AIOcrError("AI OCR is not configured (set AI_PROVIDER and AI_API_KEY)")
+    ext = os.path.splitext(filename or "")[1].lower()
+    mime = (content_type or "").split(";")[0].strip().lower() or mimetypes.guess_type(filename or "")[0] or ""
+    is_pdf = mime == "application/pdf" or ext == ".pdf"
+    is_image = mime.startswith("image/") or ext in IMAGE_EXT
+    if not (is_pdf or is_image):
+        raise AIOcrError("AI OCR supports PDF and image attachments only")
+    try:
+        if is_pdf:
+            send_data, send_mime = data, "application/pdf"
+        else:
+            if mime in ("", "application/octet-stream") or not mime.startswith("image/"):
+                mime = mimetypes.guess_type(filename or "")[0] or "image/png"
+            send_data, send_mime = _ai_ready_image(data, mime)
+        return ai_extract_text(filename, send_mime, send_data), f"ai:{provider()}"
+    except AIOcrError:
+        raise
+    except Exception as exc:
+        raise AIOcrError(f"Could not prepare file for AI OCR: {exc}") from None
+
+
 def extract_text(filename, content_type, data):
     """Return (text, status, engine). status: 'ok', 'skipped' or 'error: ...'."""
     ext = os.path.splitext(filename or "")[1].lower()
@@ -82,7 +106,7 @@ def extract_text(filename, content_type, data):
         embedded = ""
         if is_pdf:
             embedded, complete = _pdf_embedded_text(data)
-            if complete:
+            if complete and not ai_enabled():
                 return embedded, "ok", "pdf-text"
             mime = "application/pdf"
         elif mime in ("", "application/octet-stream") or not mime.startswith("image/"):

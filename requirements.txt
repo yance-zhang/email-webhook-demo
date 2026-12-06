@@ -4,3 +4,4 @@ pytesseract==0.3.13
 reportlab>=4.2
 Pillow>=10.0
 pypdf>=4.0
+vercel>=0.13.0

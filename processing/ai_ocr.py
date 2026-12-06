@@ -16,11 +16,26 @@ import os
 import urllib.error
 import urllib.request
 
-PROMPT = (
-    "Transcribe all text in this document exactly as it appears, keeping line breaks and "
-    "reading order. Do not summarize, translate, correct or add anything. "
-    "If there is no readable text, reply with an empty response."
+ACCOUNTING_CATEGORIES = (
+    "Office Supplies, Software & Cloud, Travel & Transport, Meals & Entertainment, "
+    "Professional Services, Utilities & Rent, Other Expense"
 )
+
+
+def _prompt(filename):
+    return " ".join([
+        f"Document filename: {filename}",
+        "Read this invoice or receipt and extract its accounting details.",
+        "Use the printed final total including taxes, and use an ISO YYYY-MM-DD date.",
+        "Use CAD when the document does not make its currency clear.",
+        "Extract the printed invoice number or receipt number when present; otherwise omit documentNumber.",
+        f"Choose the closest category from this schema: {ACCOUNTING_CATEGORIES}.",
+        "Do not infer values that are not present. Use an empty string for an unreadable vendor or date, and 0 for an unreadable amount.",
+        "Include line items only when they can be read reliably. Keep separately printed discounts, coupons, and instant savings as separate negative line items; do not redistribute them into product prices.",
+        "Return only one valid JSON object with this shape: "
+        '{"vendor":"","date":"","currency":"CAD","subtotal":0,"tax":0,"total":0,"category":"Other Expense","lineItems":[{"description":"","amount":0}]}. '
+        "Use numbers for amounts, an array for lineItems, one of the listed categories for category, and no Markdown fences or extra text.",
+    ])
 
 # Defaults are editable via AI_MODEL; model names change over time.
 DEFAULT_MODELS = {
@@ -58,11 +73,17 @@ def _post(url, headers, body):
         raise AIOcrError(f"could not reach the API: {getattr(exc, 'reason', exc)}") from None
 
 
-def _gemini(model, key, base, mime, b64):
+def _gemini(model, key, base, mime, b64, filename):
     data = _post(
         f"{base}/models/{model}:generateContent",
         {"x-goog-api-key": key},
-        {"contents": [{"parts": [{"text": PROMPT}, {"inline_data": {"mime_type": mime, "data": b64}}]}]},
+        {
+            "contents": [{"role": "user", "parts": [
+                {"text": _prompt(filename)},
+                {"inline_data": {"mime_type": mime, "data": b64}},
+            ]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        },
     )
     parts = data["candidates"][0]["content"]["parts"]
     return "".join(p.get("text", "") for p in parts)
@@ -77,19 +98,19 @@ def _openai(model, key, base, mime, b64, filename):
     data = _post(
         f"{base}/chat/completions",
         {"Authorization": f"Bearer {key}"},
-        {"model": model, "messages": [{"role": "user", "content": [{"type": "text", "text": PROMPT}, doc]}]},
+        {"model": model, "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": [{"type": "text", "text": _prompt(filename)}, doc]}]},
     )
     return data["choices"][0]["message"]["content"] or ""
 
 
-def _anthropic(model, key, base, mime, b64):
+def _anthropic(model, key, base, mime, b64, filename):
     kind = "document" if mime == "application/pdf" else "image"
     data = _post(
         f"{base}/messages",
         {"x-api-key": key, "anthropic-version": "2023-06-01"},
         {"model": model, "max_tokens": 4096, "messages": [{"role": "user", "content": [
             {"type": kind, "source": {"type": "base64", "media_type": mime, "data": b64}},
-            {"type": "text", "text": PROMPT},
+            {"type": "text", "text": _prompt(filename)},
         ]}]},
     )
     return "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
@@ -111,11 +132,11 @@ def ai_extract_text(filename, mime, data):
 
     try:
         if name == "gemini":
-            text = _gemini(model, key, base, mime, b64)
+            text = _gemini(model, key, base, mime, b64, filename)
         elif name == "openai":
             text = _openai(model, key, base, mime, b64, filename)
         else:
-            text = _anthropic(model, key, base, mime, b64)
+            text = _anthropic(model, key, base, mime, b64, filename)
     except (KeyError, IndexError, TypeError):
         raise AIOcrError("unexpected response format from the API") from None
     return text.strip()

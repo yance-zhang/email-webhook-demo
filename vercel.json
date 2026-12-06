@@ -10,6 +10,22 @@
     {
       "source": "/api/webhook/email",
       "destination": "/api/index.py"
+    },
+    {
+      "source": "/api/emails",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/api/emails/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/api/attachments",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/api/attachments/(.*)",
+      "destination": "/api/index.py"
     }
   ]
 }
