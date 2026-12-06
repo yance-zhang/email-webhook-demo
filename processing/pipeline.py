@@ -10,10 +10,17 @@ from .pdf_builder import build_pdf
 
 def default_output_dir():
     configured = os.getenv("OUTPUT_DIR")
+    is_serverless = any(os.getenv(name) for name in (
+        "VERCEL",
+        "VERCEL_ENV",
+        "AWS_LAMBDA_FUNCTION_NAME",
+    ))
+    if is_serverless:
+        # Deployment filesystems are read-only; generated demo files are ephemeral.
+        return "/tmp/invoiceflow-output"
     if configured:
         return configured
-    # Serverless platforms such as Vercel only allow writes under /tmp.
-    return "/tmp/output" if os.getenv("VERCEL") else "output"
+    return "output"
 
 
 def process_payload(payload, output_dir=None, attachments=None):
