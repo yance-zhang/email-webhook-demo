@@ -39,7 +39,7 @@ def _prompt(filename):
 
 # Defaults are editable via AI_MODEL; model names change over time.
 DEFAULT_MODELS = {
-    "gemini": "gemini-3.8-flash",
+    "gemini": "gemini-3.5-flash",
 }
 DEFAULT_URLS = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
